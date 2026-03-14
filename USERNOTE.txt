@@ -1,0 +1,382 @@
+https://www.youtube.com/playlist?list=PL9TPlJ_mMj-RDxjfEZcfO4-VrkGR3bOZ3 (laravel 11 by hadayat niazi)
+
+#JWT integration
+URL: https://www.youtube.com/watch?v=gLyYKiS-IdI
+
+#How to integrate jwt token in laravel 
+- install new laravel application named "LaravelJWT" 
+D:\xampp\htdocs\laravel11\>composer create-project laravel/laravel:^11.0 LaravelJWT
+D:\xampp\htdocs\laravel11\LaravelJWT>
+
+- install jwt-auth package through composer 
+Ref: https://jwt-auth.readthedocs.io/en/develop/laravel-installation/
+D:\xampp\htdocs\laravel11\LaravelJWT>composer require tymon/jwt-auth
+
+- publish jwt 
+D:\xampp\htdocs\laravel11\LaravelJWT>php artisan vendor:publish --provider="Tymon\JWTAuth\Providers\LaravelServiceProvider"
+
+- install api.php file in routes folder
+D:\xampp\htdocs\laravel11\LaravelJWT>php artisan install:api 
+
+- generate jwt secret key which will be automatically updated .env file 
+D:\xampp\htdocs\laravel11\LaravelJWT>php artisan jwt:secret
+
+- update User.php model with below code 
+<?php
+
+namespace App\Models;
+
+// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Tymon\JWTAuth\Contracts\JWTSubject;
+
+class User extends Authenticatable implements JWTSubject
+{
+    /** @use HasFactory<\Database\Factories\UserFactory> */
+    use HasFactory, Notifiable;
+
+    /**
+     * The attributes that are mass assignable.
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'name',
+        'email',
+        'password',
+    ];
+
+    /**
+     * The attributes that should be hidden for serialization.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'password',
+        'remember_token',
+    ];
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+        ];
+    }
+
+    public function getJWTIdentifier()
+    {
+        return $this->getKey();
+    }
+
+    /**
+     * Return a key value array, containing any custom claims to be added to the JWT.
+     *
+     * @return array
+     */
+    public function getJWTCustomClaims()
+    {
+        return [];
+    }
+}
+
+ in config/auth.php 
+- update guard inside auth.php 
+    'guards' => [
+        'web' => [
+            'driver' => 'session',
+            'provider' => 'users',
+        ],
+        'api' => [
+            'driver' => 'jwt',
+            'provider' => 'users',
+        ],
+    ],
+	
+- add routes inside api.php 
+use App\Http\Controllers\AuthController;
+//Route::get('/user', function (Request $request) {
+   // return $request->user();
+//})->middleware('auth:sanctum');
+
+Route::group(['prefix' => 'auth'], function () {
+    Route::post('login', [AuthController::class, 'login']);
+    Route::post('register', [AuthController::class, 'register']);
+});
+
+Route::middleware(['auth:api'])->group(function () {
+    Route::post('me', [AuthController::class, 'me']);
+    Route::post('logout', [AuthController::class, 'logout']);
+    Route::post('refresh', [AuthController::class, 'refresh']);
+});
+
+
+- create AuthController 
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Support\Facades\Auth;
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+
+
+class AuthController extends Controller
+{   
+  
+    public function login()
+    {
+        $credentials = request(['email', 'password']);
+
+        if (! $token = auth('api')->attempt($credentials)) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        return $this->respondWithToken($token);
+    }
+
+    public function register(Request $request)
+    { 
+        $validatedData=$request->validate([
+            'name'=>'required|string|max:255',
+            'email'=>'required|string|email|unique:users|max:255',
+            'password'=>'required|string|min:6|confirmed',
+        ]);
+
+        $user=User::create([
+            'name'=>$validatedData['name'],
+            'email'=>$validatedData['email'],
+            'password'=>bcrypt($validatedData['password'])
+        ]);
+        $token=auth('api')->login($user);
+        return $this->respondWithToken($token);
+    }
+
+  
+    public function me()
+    {  
+        return response()->json(auth('api')->user());
+    }
+
+  
+    public function logout()
+    {
+        auth('api')->logout();
+
+        return response()->json(['message' => 'Successfully logged out']);
+    }
+   
+    public function refresh()
+    {
+        return $this->respondWithToken(auth()->refresh());
+    }
+
+  
+    protected function respondWithToken($token)
+    {
+        return response()->json([
+            'access_token' => $token,
+            'token_type' => 'bearer',
+            'expires_in' => auth('api')->factory()->getTTL() * 60
+        ]);
+    }
+}
+
+
+- now test this in postman 
+http://localhost:8000/api/auth/register (POST method)
+form-data should be name,email,password,password_confirmation 
+
+Response: {"access_token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjgwMDAvYXBpL2F1dGgvcmVnaXN0ZXIiLCJpYXQiOjE3NTgzNzIxNzEsImV4cCI6MTc1ODM3NTc3MSwibmJmIjoxNzU4MzcyMTcxLCJqdGkiOiJSQUIycGlkQXJNTG1WczJQIiwic3ViIjoiNyIsInBydiI6IjIzYmQ1Yzg5NDlmNjAwYWRiMzllNzAxYzQwMDg3MmRiN2E1OTc2ZjcifQ.zIjm-DZ0Vk5-gITo8i9D9I2X3oNQP4XKcxd7B7mgsjk","token_type":"bearer","expires_in":3600}
+
+http://localhost:8000/api/me (POST method)
+add bearer token in authorization header generated in registration process  
+
+response: {
+    "id": 7,
+    "name": "josh",
+    "email": "josh@test.com",
+    "email_verified_at": null,
+    "created_at": "2025-09-20T12:42:51.000000Z",
+    "updated_at": "2025-09-20T12:42:51.000000Z"
+}
+
+
+http://localhost:8000/api/auth/login (POST method)
+enter email,password in form-data
+response: {"access_token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjgwMDAvYXBpL2F1dGgvbG9naW4iLCJpYXQiOjE3NTgzNzI1ODcsImV4cCI6MTc1ODM3NjE4NywibmJmIjoxNzU4MzcyNTg3LCJqdGkiOiJKVzZmeVplQ3RCUUR6d1NSIiwic3ViIjoiNiIsInBydiI6IjIzYmQ1Yzg5NDlmNjAwYWRiMzllNzAxYzQwMDg3MmRiN2E1OTc2ZjcifQ.Qrp08Fk5C2mU1adgk6vtjUYxEqfgo-ZJq4X5DlB7oXM","token_type":"bearer","expires_in":3600}
+
+http://localhost:8000/api/refresh (POST method)
+response: {
+    "access_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjgwMDAvYXBpL3JlZnJlc2giLCJpYXQiOjE3NTgzNzIxNzEsImV4cCI6MTc1ODM3NjMwNiwibmJmIjoxNzU4MzcyNzA2LCJqdGkiOiJvSEhaNDVaMzhGTkhVbFhuIiwic3ViIjoiNyIsInBydiI6IjIzYmQ1Yzg5NDlmNjAwYWRiMzllNzAxYzQwMDg3MmRiN2E1OTc2ZjcifQ.UM2rmMdB3YL8Ab1HiFe5sdfU3xM7zfaEey3rUJtG-Ic",
+    "token_type": "bearer",
+    "expires_in": 3600
+}
+
+http://localhost:8000/api/logout (POST method)
+response: {"message":"Successfully logged out"}
+
+
+
+
+
+
+
+
+#How to create RESTfull API in laravel 11
+- composer create-project laravel/laravel:^11.0 product-api
+- cd product-api
+- php artisan make:migration create_products_table(id,name,price,qty)
+   public function up(): void
+{
+    Schema::create('products', function (Blueprint $table) {
+        $table->id();
+        $table->string('name');
+        $table->decimal('price',10,2);
+        $table->integer('qty');
+        $table->timestamps();
+    });
+}
+- php artisan migrate
+- php artisan make:model Product
+	  namespace App\Models;
+
+	use Illuminate\Database\Eloquent\Model;
+
+	class Product extends Model
+	{
+		protected $fillable = ['name','price','qty'];
+	}
+- php artisan make:controller Api/ProductController --api
+- ProductController (index,store,update,destroy,show)
+	namespace App\Http\Controllers\Api;
+
+	use App\Http\Controllers\Controller;
+	use Illuminate\Http\Request;
+	use App\Models\Product;
+
+	class ProductController extends Controller
+	{
+
+		// GET all products
+		public function index()
+		{
+			return Product::all();
+		}
+
+		// POST create product
+		public function store(Request $request)
+		{
+			$product = Product::create($request->all());
+
+			return response()->json($product,201);
+		}
+
+		// GET single product
+		public function show($id)
+		{
+			return Product::findOrFail($id);
+		}
+
+		// PUT update product
+		public function update(Request $request,$id)
+		{
+			$product = Product::findOrFail($id);
+			$product->update($request->all());
+
+			return response()->json($product,200);
+		}
+
+		// DELETE product
+		public function destroy($id)
+		{
+			Product::destroy($id);
+
+			return response()->json(['message'=>'Product deleted']);
+		}
+	}
+	
+- in routes/api.php write below codes
+
+	use App\Http\Controllers\Api\ProductController;
+	Route::apiResource('products', ProductController::class);
+	
+- php artisan serve
+- http://127.0.0.1:8000/api/products
+
+
+
+#how to create request validation for productcontroller
+------------------------------------------------------------
+- php artisan make:request ProductRequest 
+- go to app/Http/Requests/ProductRequest.php
+
+ProductRequest.php 
+-----------------------
+namespace App\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class ProductRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'name'  => 'required|string|max:255',
+            'price' => 'required|numeric|min:1',
+            'qty'   => 'required|integer|min:1'
+        ];
+    }
+	public function messages()
+	{
+		return [
+			'name.required' => 'Product name is required',
+			'price.numeric' => 'Price must be numeric',
+			'qty.required'  => 'Quantity is required'
+		];
+	}
+}
+
+Edit ProductController
+use App\Http\Requests\ProductRequest;
+use App\Models\Product;
+
+create method
+public function store(ProductRequest $request)
+{
+    $product = Product::create($request->validated());
+
+    return response()->json([
+        'message' => 'Product created',
+        'data' => $product
+    ],201);
+}
+
+update method 
+public function update(ProductRequest $request, $id)
+{
+    $product = Product::findOrFail($id);
+    $product->update($request->validated());
+
+    return response()->json([
+        'message' => 'Product updated',
+        'data' => $product
+    ]);
+}
+
+
+
